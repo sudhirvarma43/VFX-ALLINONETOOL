@@ -1,0 +1,296 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------
+// User & Auth
+// ---------------------------------------------------------
+
+enum Role {
+  ARTIST
+  LEAD
+  MANAGER
+  HR
+  PRODUCTION
+  ADMIN
+}
+
+model User {
+  id             String   @id @default(uuid())
+  email          String   @unique
+  passwordHash   String
+  name           String
+  role           Role     @default(ARTIST)
+  department     String?
+  designation    String?
+  isActive       Boolean  @default(true)
+  dateOfJoining  DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  tasksAssigned  Task[]
+  timesheets     TimesheetEntry[]
+  leaves         LeaveRequest[]
+
+  // Chat
+  sentMessages   ChatMessage[]
+  notifications  Notification[]
+
+  // Many-to-many relationship for channels members could be implicit or explicit.
+  // Explicit is better for metadata (like when they joined, etc), but implicit is easier.
+  // We'll use implicit for now or check prompt.
+  // Prompt 5 says: "Join channels".
+  channels       ChatChannelMember[]
+  notes          Note[]
+}
+
+// ---------------------------------------------------------
+// HR Module
+// ---------------------------------------------------------
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model LeaveRequest {
+  id          String      @id @default(uuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id])
+  startDate   DateTime
+  endDate     DateTime
+  reason      String
+  status      LeaveStatus @default(PENDING)
+  approvedBy  String?     // User ID of approver
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+// ---------------------------------------------------------
+// Production / Shotgun-like Module
+// ---------------------------------------------------------
+
+model Project {
+  id          String   @id @default(uuid())
+  name        String
+  code        String   @unique // e.g., "AVT"
+  status      String   @default("ACTIVE") // ACTIVE, ARCHIVED
+  startDate   DateTime?
+  endDate     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  sequences   Sequence[]
+  assets      Asset[]
+  tasks       Task[] // Project-level tasks or fallback
+  timesheets  TimesheetEntry[]
+  channels    ChatChannel[]
+  notes       Note[]
+}
+
+model Sequence {
+  id        String   @id @default(uuid())
+  name      String   // e.g., "SEQ01"
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  status    String   @default("IN_PROGRESS")
+
+  shots     Shot[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Shot {
+  id         String   @id @default(uuid())
+  name       String   // e.g., "SH010"
+  sequenceId String
+  sequence   Sequence @relation(fields: [sequenceId], references: [id])
+  status     String   @default("WAITING_TO_START")
+
+  tasks      Task[]
+  notes      Note[]
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Asset {
+  id        String   @id @default(uuid())
+  name      String
+  type      String   // Character, Prop, Env
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  status    String   @default("IN_PROGRESS")
+
+  tasks     Task[]
+  notes     Note[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  REVIEW
+  APPROVED
+  DONE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model Task {
+  id               String     @id @default(uuid())
+  title            String
+  description      String?
+  status           TaskStatus @default(TODO)
+  priority         Priority   @default(MEDIUM)
+
+  startDate        DateTime?
+  dueDate          DateTime?
+  estimatedHours   Float?
+  loggedHours      Float      @default(0)
+
+  assignedToUserId String?
+  assignedTo       User?      @relation(fields: [assignedToUserId], references: [id])
+
+  // Link to Shot OR Asset OR Project directly
+  shotId           String?
+  shot             Shot?      @relation(fields: [shotId], references: [id])
+
+  assetId          String?
+  asset            Asset?     @relation(fields: [assetId], references: [id])
+
+  projectId        String?    // Optional direct link to project if not shot/asset specific
+  project          Project?   @relation(fields: [projectId], references: [id])
+
+  timesheets       TimesheetEntry[]
+
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+}
+
+// ---------------------------------------------------------
+// Timesheet / TMS
+// ---------------------------------------------------------
+
+model TimesheetEntry {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+
+  taskId    String?
+  task      Task?    @relation(fields: [taskId], references: [id])
+
+  date      DateTime
+  startTime DateTime? // Could be just time string, but DateTime is safer
+  endTime   DateTime?
+  totalHours Float
+  notes     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------
+// Chat & Notifications
+// ---------------------------------------------------------
+
+enum ChannelType {
+  DIRECT
+  PROJECT
+}
+
+model ChatChannel {
+  id        String      @id @default(uuid())
+  name      String?     // Nullable for DIRECT chats
+  type      ChannelType
+  projectId String?
+  project   Project?    @relation(fields: [projectId], references: [id])
+
+  members   ChatChannelMember[]
+  messages  ChatMessage[]
+
+  createdAt DateTime    @default(now())
+}
+
+model ChatChannelMember {
+  id        String      @id @default(uuid())
+  channelId String
+  channel   ChatChannel @relation(fields: [channelId], references: [id])
+  userId    String
+  user      User        @relation(fields: [userId], references: [id])
+  joinedAt  DateTime    @default(now())
+
+  @@unique([channelId, userId])
+}
+
+model ChatMessage {
+  id           String      @id @default(uuid())
+  channelId    String
+  channel      ChatChannel @relation(fields: [channelId], references: [id])
+  senderUserId String
+  sender       User        @relation(fields: [senderUserId], references: [id])
+  content      String
+
+  // Simple read receipts could be complex.
+  // For now, storing readBy as an array of IDs is possible in Postgres (scalar lists)
+  // but Prisma scalar lists are limited. Let's skip detailed readBy for starter.
+
+  createdAt    DateTime    @default(now())
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  type      String   // INFO, WARNING, TASK_ASSIGNED, etc.
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+// ---------------------------------------------------------
+// Notes / Docs
+// ---------------------------------------------------------
+
+model Note {
+  id        String   @id @default(uuid())
+  content   String
+
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+
+  // Polymorphic-ish association via optional fields
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id])
+
+  shotId    String?
+  shot      Shot?    @relation(fields: [shotId], references: [id])
+
+  assetId   String?
+  asset     Asset?   @relation(fields: [assetId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

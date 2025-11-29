@@ -1,0 +1,5 @@
+
+> backend@0.0.1 start:dev
+> nest start --watch
+
+[2J[3J[H[[90m8:12:50 AM[0m] Starting compilation in watch mode...

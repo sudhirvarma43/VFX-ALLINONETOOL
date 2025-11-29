@@ -1,0 +1,17 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: vfx_studio_db
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: vfx_user
+      POSTGRES_PASSWORD: vfx_password
+      POSTGRES_DB: vfx_studio
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
